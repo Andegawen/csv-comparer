@@ -18,160 +18,376 @@ param (
     [string]$OutputFile = ""
 )
 
-# Read the CSV files
+# ============================================================================
+# Helper Functions
+# ============================================================================
+
+<#
+.SYNOPSIS
+Parses comma-separated header string into array of trimmed header names.
+#>
+function Parse-Headers {
+    param(
+        [string]$HeaderString,
+        [string[]]$ValidHeaders
+    )
+    
+    if ([string]::IsNullOrWhiteSpace($HeaderString)) {
+        return @()
+    }
+    
+    $parsed = $HeaderString -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+    
+    # Validate headers exist
+    foreach ($header in $parsed) {
+        if ($header -notin $ValidHeaders) {
+            throw "Header '$header' not found in CSV file"
+        }
+    }
+    
+    return $parsed
+}
+
+<#
+.SYNOPSIS
+Builds composite key from a row and list of key header names.
+#>
+function Get-CompositeKey {
+    param(
+        [PSObject]$Row,
+        [string[]]$KeyHeaders
+    )
+    
+    return ($KeyHeaders | ForEach-Object { $Row.$_ }) -join "|"
+}
+
+<#
+.SYNOPSIS
+Compares two row values case-insensitively.
+#>
+function Compare-RowValues {
+    param(
+        [string]$Value1,
+        [string]$Value2
+    )
+    
+    return [string]::Compare($Value1, $Value2, [System.StringComparison]::OrdinalIgnoreCase) -eq 0
+}
+
+<#
+.SYNOPSIS
+Determines if row has modified values in specified headers.
+#>
+function Test-RowModified {
+    param(
+        [PSObject]$Row1,
+        [PSObject]$Row2,
+        [string[]]$HeadersToCompare
+    )
+    
+    foreach ($header in $HeadersToCompare) {
+        if (-not (Compare-RowValues $Row1.$header $Row2.$header)) {
+            return $true
+        }
+    }
+    
+    return $false
+}
+
+<#
+.SYNOPSIS
+Creates modified row with change notation (old=>new).
+#>
+function New-ModifiedRow {
+    param(
+        [PSObject]$Row1,
+        [PSObject]$Row2,
+        [string[]]$AllHeaders,
+        [string[]]$KeyHeaders
+    )
+    
+    $modifiedRow = $Row1 | Select-Object *
+    
+    $allHeaders | Where-Object { $_ -notin $KeyHeaders } | ForEach-Object {
+        if (-not (Compare-RowValues $Row1.$_ $Row2.$_)) {
+            $modifiedRow.$_ = "$($Row1.$_)=>$($Row2.$_)"
+        }
+    }
+    
+    return $modifiedRow
+}
+
+<#
+.SYNOPSIS
+Determines column order: key headers, then compare headers, then remaining.
+#>
+function Get-OrderedColumns {
+    param(
+        [string[]]$KeyHeaders,
+        [string[]]$CompareHeaders,
+        [string[]]$AllHeaders
+    )
+    
+    $columns = [System.Collections.Generic.List[string]]::new()
+    
+    # Add key headers first
+    $columns.AddRange($KeyHeaders)
+    
+    # Add compare headers
+    $columns.AddRange($CompareHeaders)
+    
+    # Add remaining headers
+    $AllHeaders | Where-Object { $_ -notin $columns } | ForEach-Object {
+        $columns.Add($_)
+    }
+    
+    return $columns
+}
+
+<#
+.SYNOPSIS
+Categorizes records into unchanged, modified, new, and removed.
+#>
+function Categorize-Records {
+    param(
+        [PSObject[]]$Csv1,
+        [PSObject[]]$Csv2,
+        [string[]]$KeyHeaders,
+        [string[]]$CompareHeaders,
+        [string[]]$AllHeaders
+    )
+    
+    $lookup2 = @{}
+    $csv2 | ForEach-Object {
+        $key = Get-CompositeKey $_ $KeyHeaders
+        if ($key -and $key -notmatch '^\|+$') {
+            $lookup2[$key] = $_
+        }
+    }
+    
+    $noChanges = [System.Collections.ArrayList]::new()
+    $modified = [System.Collections.ArrayList]::new()
+    $removed = [System.Collections.ArrayList]::new()
+    
+    $csv1 | ForEach-Object {
+        $row1 = $_
+        $key = Get-CompositeKey $row1 $KeyHeaders
+        
+        if ($lookup2.ContainsKey($key)) {
+            $row2 = $lookup2[$key]
+            
+            if (Test-RowModified $row1 $row2 $CompareHeaders) {
+                [void]$modified.Add((New-ModifiedRow $row1 $row2 $AllHeaders $KeyHeaders))
+            } else {
+                [void]$noChanges.Add($row1)
+            }
+            
+            [void]$lookup2.Remove($key)
+        } else {
+            [void]$removed.Add($row1)
+        }
+    }
+    
+    # Remaining records in lookup2 are new
+    $new = [System.Collections.ArrayList]::new()
+    $lookup2.Values | ForEach-Object {
+        [void]$new.Add($_)
+    }
+    
+    return @{
+        NoChanges  = $noChanges
+        Modified   = $modified
+        New        = $new
+        Removed    = $removed
+    }
+}
+
+<#
+.SYNOPSIS
+Generates Markdown formatted report.
+#>
+function Get-MarkdownReport {
+    param(
+        [hashtable]$CategorizedRecords,
+        [string[]]$Columns,
+        [string[]]$CompareHeaders,
+        [string]$KeyHeadersText,
+        [string]$CompareHeadersText,
+        [string]$File1,
+        [string]$File2
+    )
+    
+    $output = "# CSV Comparison Report`n`n"
+    $output += "## Comparison Details`n`n"
+    $output += "- **Key Headers:** $KeyHeadersText`n"
+    $output += "- **Compared Headers:** $CompareHeadersText`n"
+    $output += "- **File1:** $File1`n"
+    $output += "- **File2:** $File2`n`n"
+    
+    foreach ($category in @("NoChanges", "New", "Removed", "Modified")) {
+        $records = $CategorizedRecords[$category]
+        if ($records.Count -eq 0) { continue }
+        
+        $title = @{
+            "NoChanges" = "No Changes"
+            "New"       = "New Records"
+            "Removed"   = "Removed Records"
+            "Modified"  = "Modified Records"
+        }[$category]
+        
+        $output += "## $title`n`n"
+        
+        $headerLine = ($Columns | ForEach-Object {
+            if ($_ -in $CompareHeaders) { "``$_``" } else { $_ }
+        }) -join " | "
+        
+        $output += "| $headerLine |`n"
+        $output += "| $(($Columns | ForEach-Object { "---" }) -join " | ") |`n"
+        
+        $records | ForEach-Object {
+            $rec = $_
+            $values = @($Columns | ForEach-Object { $rec.$_ })
+            $output += "| $($values -join " | ") |`n"
+        }
+        
+        $output += "`n"
+    }
+    
+    return $output
+}
+
+<#
+.SYNOPSIS
+Generates console-formatted report with plain text tables.
+#>
+function Get-ConsoleReport {
+    param(
+        [hashtable]$CategorizedRecords,
+        [string[]]$Columns
+    )
+    
+    $output = ""
+    
+    if ($CategorizedRecords["NoChanges"].Count -gt 0) {
+        $output += "No Changes:`n"
+        $output += ($CategorizedRecords["NoChanges"] | Format-Table | Out-String) + "`n"
+    }
+    
+    if ($CategorizedRecords["New"].Count -gt 0) {
+        $output += "New Records:`n"
+        $output += ($CategorizedRecords["New"] | Format-Table | Out-String) + "`n"
+    }
+    
+    if ($CategorizedRecords["Removed"].Count -gt 0) {
+        $output += "Removed Records:`n"
+        $output += ($CategorizedRecords["Removed"] | Format-Table | Out-String) + "`n"
+    }
+    
+    if ($CategorizedRecords["Modified"].Count -gt 0) {
+        $output += "Modified Records:`n"
+        $output += Get-ConsoleTable $CategorizedRecords["Modified"] $Columns
+    }
+    
+    return $output
+}
+
+<#
+.SYNOPSIS
+Formats records as fixed-width console table.
+#>
+function Get-ConsoleTable {
+    param(
+        [System.Collections.ArrayList]$Records,
+        [string[]]$Columns
+    )
+    
+    # Calculate column widths
+    $maxLens = @{}
+    $Columns | ForEach-Object {
+        $maxLens[$_] = $_.Length
+    }
+    
+    $Records | ForEach-Object {
+        $record = $_
+        $Columns | ForEach-Object {
+            $val = $record.$_
+            if ($val -and $val.Length -gt $maxLens[$_]) {
+                $maxLens[$_] = $val.Length
+            }
+        }
+    }
+    
+    # Build table
+    $tableOutput = ""
+    
+    # Headers
+    $Columns | ForEach-Object {
+        $tableOutput += [string]::Format("{0,-$($maxLens[$_])}`t", $_)
+    }
+    $tableOutput += "`n"
+    
+    # Rows
+    $Records | ForEach-Object {
+        $record = $_
+        $Columns | ForEach-Object {
+            $tableOutput += [string]::Format("{0,-$($maxLens[$_])}`t", $record.$_)
+        }
+        $tableOutput += "`n"
+    }
+    
+    return $tableOutput
+}
+
+# ============================================================================
+# Main Script
+# ============================================================================
+
+# Validate files exist
+if (-not (Test-Path $File1)) {
+    throw "File not found: $File1"
+}
+if (-not (Test-Path $File2)) {
+    throw "File not found: $File2"
+}
+
+# Read CSV files
 $csv1 = Import-Csv -Path $File1
 $csv2 = Import-Csv -Path $File2
 
-# Parse compound key headers
-$keyHeaderList = $KeyHeaders -split ',' | ForEach-Object { $_.Trim() }
+if (-not $csv1 -or -not $csv2) {
+    throw "One or both CSV files are empty"
+}
 
-# Get all headers from csv1, assuming csv2 has same structure
+# Get all headers
 $allHeaders = $csv1[0] | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name
 
-$headers = if ($CompareHeaders) { $CompareHeaders -split ',' | ForEach-Object { $_.Trim() } } else { $allHeaders | Where-Object { $_ -notin $keyHeaderList } }
-
-# Function to build composite key from row and key headers
-function Get-CompositeKey {
-    param($row, $keyHeaders)
-    return ($keyHeaders | ForEach-Object { $row.$_ }) -join "|"
+# Parse key and compare headers
+$keyHeaderList = Parse-Headers $KeyHeaders $allHeaders
+$compareHeaderList = if ($CompareHeaders) { 
+    Parse-Headers $CompareHeaders $allHeaders 
+} else { 
+    $allHeaders | Where-Object { $_ -notin $keyHeaderList } 
 }
 
-# Create a lookup for csv2 based on compound key headers
-$lookup2 = @{}
-foreach ($row in $csv2) {
-    $key = Get-CompositeKey $row $keyHeaderList
-    if ($key -and $key -notmatch '^\|+$') { $lookup2[$key] = $row }
-}
+# Order columns
+$columns = Get-OrderedColumns $keyHeaderList $compareHeaderList $allHeaders
 
-$noChanges = @()
-$newRecords = @()
-$removedRecords = @()
-$modifiedRecords = @()
+# Categorize records
+$categorizedRecords = Categorize-Records $csv1 $csv2 $keyHeaderList $compareHeaderList $allHeaders
 
-# Process csv1
-foreach ($row in $csv1) {
-    $key = Get-CompositeKey $row $keyHeaderList
-    if ($lookup2.Contains($key)) {
-        $row2 = $lookup2[$key]
-        $modified = $false
-        foreach ($hdr in $headers) {
-            if ([string]::Compare($row.$hdr, $row2.$hdr, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
-                $modified = $true
-                break
-            }
-        }
-        if ($modified) {
-            $modRow = $row | Select-Object *
-            foreach ($hdr in ($allHeaders | Where-Object { $_ -notin $keyHeaderList })) {
-                if ([string]::Compare($row.$hdr, $row2.$hdr, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
-                    $modRow.$hdr = "$($row.$hdr)=>$($row2.$hdr)"
-                }
-            }
-            $modifiedRecords += $modRow
-        } else {
-            $noChanges += $row
-        }
-        # Mark as processed
-        $lookup2.Remove($key)
-    } else {
-        $removedRecords += $row
-    }
-}
+# Generate report
+$backtickedHeaders = ($compareHeaderList | ForEach-Object { "``$_``" }) -join ", "
+$keyHeadersText = $keyHeaderList -join ", "
 
-# Remaining in lookup2 are new records
-foreach ($key in $lookup2.Keys) {
-    $newRecords += $lookup2[$key]
-}
-
-$columns = @() + $keyHeaderList
-$columns += $headers
-$columns += $allHeaders | Where-Object { $_ -notin $keyHeaderList -and $_ -notin $headers }
-$columns = $columns | Select-Object -Unique
-
-$markdownOutput = "# CSV Comparison Report`n`n"
-
-$markdownOutput += "## Comparison Details`n`n"
-
-$markdownOutput += "- **Key Headers:** $($keyHeaderList -join ', ')`n"
-
-$backtickedHeaders = ($headers | ForEach-Object { "``$_``" }) -join ", "
-$markdownOutput += "- **Compared Headers:** $backtickedHeaders`n"
-
-$markdownOutput += "- **File1:** $File1`n"
-
-$markdownOutput += "- **File2:** $File2`n"
-
-$markdownOutput += "`n"
-
-# Output results
 if ($Markdown) {
-    function Write-MarkdownTable($title, $records, [ref]$output) {
-        if (-not $records) { return }
-        $output.Value += "## $title`n`n"
-        $headerLine = ($columns | ForEach-Object {
-            $hdrval = "$_"
-            if ($_ -in $headers) { "``$hdrval``" } else { $hdrval }
-        }) -join " | "
-        $output.Value += "| $headerLine |`n"
-        $sep = ($columns | ForEach-Object { "---" }) -join " | "
-        $output.Value += "| $sep |`n"
-        foreach ($rec in $records) {
-            $vals = $columns | ForEach-Object { $rec.$_ }
-            $valsLine = $vals -join " | "
-            $output.Value += "| $valsLine |`n"
-        }
-        $output.Value += "`n"
-    }
-
-    Write-MarkdownTable "No Changes" $noChanges ([ref]$markdownOutput)
-    Write-MarkdownTable "New Records" $newRecords ([ref]$markdownOutput)
-    Write-MarkdownTable "Removed Records" $removedRecords ([ref]$markdownOutput)
-    Write-MarkdownTable "Modified Records" $modifiedRecords ([ref]$markdownOutput)
-
+    $report = Get-MarkdownReport $categorizedRecords $columns $compareHeaderList $keyHeadersText $backtickedHeaders $File1 $File2
+    
     if ($OutputFile) {
-        $markdownOutput | Out-File $OutputFile -Force
+        $report | Out-File $OutputFile -Force
     } else {
-        Write-Host $markdownOutput
+        Write-Host $report
     }
 } else {
-    if ($noChanges) {
-        Write-Output "No Changes:"
-        Write-Output ($noChanges | Format-Table | Out-String)
-    }
-
-    if ($newRecords) {
-        Write-Output "New Records:"
-        Write-Output ($newRecords | Format-Table | Out-String)
-    }
-
-    if ($removedRecords) {
-        Write-Output "Removed Records:"
-        Write-Output ($removedRecords | Format-Table | Out-String)
-    }
-
-    if ($modifiedRecords) {
-        Write-Output "Modified Records:"
-        $maxLens = @{}
-        foreach ($col in $columns) {
-            $maxLens[$col] = $col.Length
-            foreach ($rec in $modifiedRecords) {
-                $val = $rec.$col
-                if ($val.Length -gt $maxLens[$col]) { $maxLens[$col] = $val.Length }
-            }
-        }
-        $tableOutput = ""
-        # Headers
-        foreach ($col in $columns) {
-            $tableOutput += [string]::Format("{0,-$($maxLens[$col])}`t", $col)
-        }
-        $tableOutput += "`n"
-        # Rows
-        foreach ($rec in $modifiedRecords) {
-            foreach ($col in $columns) {
-                $tableOutput += [string]::Format("{0,-$($maxLens[$col])}`t", $rec.$col)
-            }
-            $tableOutput += "`n"
-        }
-        Write-Output $tableOutput
-    }
+    $report = Get-ConsoleReport $categorizedRecords $columns
+    Write-Output $report
 }
