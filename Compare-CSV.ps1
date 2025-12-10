@@ -6,7 +6,7 @@ param (
     [string]$File2,
 
     [Parameter(Mandatory = $true)]
-    [string]$KeyHeader,
+    [string]$KeyHeaders,
 
     [Parameter(Mandatory = $false)]
     [string]$CompareHeaders = "",
@@ -22,18 +22,25 @@ param (
 $csv1 = Import-Csv -Path $File1
 $csv2 = Import-Csv -Path $File2
 
+# Parse compound key headers
+$keyHeaderList = $KeyHeaders -split ',' | ForEach-Object { $_.Trim() }
+
 # Get all headers from csv1, assuming csv2 has same structure
 $allHeaders = $csv1[0] | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name
 
-$headers = if ($CompareHeaders) { $CompareHeaders -split ',' | ForEach-Object { $_.Trim() } } else { $allHeaders | Where-Object { $_ -ne $KeyHeader } }
+$headers = if ($CompareHeaders) { $CompareHeaders -split ',' | ForEach-Object { $_.Trim() } } else { $allHeaders | Where-Object { $_ -notin $keyHeaderList } }
 
+# Function to build composite key from row and key headers
+function Get-CompositeKey {
+    param($row, $keyHeaders)
+    return ($keyHeaders | ForEach-Object { $row.$_ }) -join "|"
+}
 
-
-# Create a lookup for csv2 based on key header
+# Create a lookup for csv2 based on compound key headers
 $lookup2 = @{}
 foreach ($row in $csv2) {
-    $key = $row.$KeyHeader
-    if ($key) { $lookup2[$key] = $row }
+    $key = Get-CompositeKey $row $keyHeaderList
+    if ($key -and $key -notmatch '^\|+$') { $lookup2[$key] = $row }
 }
 
 $noChanges = @()
@@ -43,7 +50,7 @@ $modifiedRecords = @()
 
 # Process csv1
 foreach ($row in $csv1) {
-    $key = $row.$KeyHeader
+    $key = Get-CompositeKey $row $keyHeaderList
     if ($lookup2.Contains($key)) {
         $row2 = $lookup2[$key]
         $modified = $false
@@ -55,7 +62,7 @@ foreach ($row in $csv1) {
         }
         if ($modified) {
             $modRow = $row | Select-Object *
-            foreach ($hdr in ($allHeaders | Where-Object { $_ -ne $KeyHeader })) {
+            foreach ($hdr in ($allHeaders | Where-Object { $_ -notin $keyHeaderList })) {
                 if ([string]::Compare($row.$hdr, $row2.$hdr, [System.StringComparison]::OrdinalIgnoreCase) -ne 0) {
                     $modRow.$hdr = "$($row.$hdr)=>$($row2.$hdr)"
                 }
@@ -76,16 +83,16 @@ foreach ($key in $lookup2.Keys) {
     $newRecords += $lookup2[$key]
 }
 
-$columns = @($KeyHeader)
+$columns = @() + $keyHeaderList
 $columns += $headers
-$columns += $allHeaders | Where-Object { $_ -ne $KeyHeader -and $_ -notin $headers }
+$columns += $allHeaders | Where-Object { $_ -notin $keyHeaderList -and $_ -notin $headers }
 $columns = $columns | Select-Object -Unique
 
 $markdownOutput = "# CSV Comparison Report`n`n"
 
 $markdownOutput += "## Comparison Details`n`n"
 
-$markdownOutput += "- **Key Header:** $KeyHeader`n"
+$markdownOutput += "- **Key Headers:** $($keyHeaderList -join ', ')`n"
 
 $backtickedHeaders = ($headers | ForEach-Object { "``$_``" }) -join ", "
 $markdownOutput += "- **Compared Headers:** $backtickedHeaders`n"

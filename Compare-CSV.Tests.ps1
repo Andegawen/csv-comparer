@@ -43,7 +43,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act (capture console output)
-        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeader "ID" -CompareHeaders "Name"
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID" -CompareHeaders "Name"
 
         # Assert
         ($output -join "`n") | Should BeLike "*No Changes:*"
@@ -66,7 +66,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeader "ID"
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*New Records:*"
@@ -79,7 +79,7 @@ ID,Name
 
     It "Should show modified records with changes" {
         # Act
-        $output = & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeader "ID"
+        $output = & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeaders "ID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*Modified Records:*"
@@ -88,7 +88,7 @@ ID,Name
 
     It "Should handle specific compare headers" {
         # Act
-        $output = & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeader "ID" -CompareHeaders "Age"
+        $output = & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeaders "ID" -CompareHeaders "Age"
 
         # Assert
         ($output -join "`n") | Should BeLike "*Modified Records:*"
@@ -102,7 +102,7 @@ ID,Name
         $mdFile = [System.IO.Path]::GetTempFileName()
 
         # Act
-        $output = & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeader "ID" -Markdown -OutputFile $mdFile 2>&1
+        $output = & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeaders "ID" -Markdown -OutputFile $mdFile 2>&1
 
         # Assert
         $content = Get-Content $mdFile -Raw
@@ -127,7 +127,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeader "ID"
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*No Changes:*"
