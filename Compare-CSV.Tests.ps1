@@ -137,4 +137,264 @@ ID,Name
     }
 
     # Note: Parameter validation tests removed as they may cause interactive prompts in some environments
+
+    # ========== Error Handling Tests ==========
+
+    It "Should fail when File1 does not exist" {
+        # Act
+        & ./Compare-CSV.ps1 -File1 "nonexistent1.csv" -File2 $tempFile2 -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
+        
+        # Assert
+        $LASTEXITCODE | Should Be 1
+    }
+
+    It "Should fail when File2 does not exist" {
+        # Act
+        & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 "nonexistent2.csv" -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
+        
+        # Assert
+        $LASTEXITCODE | Should Be 1
+    }
+
+    It "Should fail with invalid key header" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        @"
+ID,Name
+1,Alice
+"@ | Out-File $file1
+        @"
+ID,Name
+1,Alice
+"@ | Out-File $file2
+
+        # Act
+        & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "InvalidHeader" -ErrorAction SilentlyContinue 2>$null
+
+        # Assert
+        $LASTEXITCODE | Should Be 1
+
+        Remove-Item $file1, $file2
+    }
+
+    It "Should fail with invalid compare header" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        @"
+ID,Name
+1,Alice
+"@ | Out-File $file1
+        @"
+ID,Name
+1,Alice
+"@ | Out-File $file2
+
+        # Act
+        & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID" -CompareHeaders "InvalidHeader" -ErrorAction SilentlyContinue 2>$null
+
+        # Assert
+        $LASTEXITCODE | Should Be 1
+
+        Remove-Item $file1, $file2
+    }
+
+    It "Should fail when CSV file is empty" {
+        # Arrange
+        $emptyFile = [System.IO.Path]::GetTempFileName()
+        "" | Out-File $emptyFile -Force
+
+        # Act
+        & ./Compare-CSV.ps1 -File1 $emptyFile -File2 $tempFile2 -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
+
+        # Assert
+        $LASTEXITCODE | Should Be 1
+
+        Remove-Item $emptyFile
+    }
+
+    # ========== Summary Statistics Tests ==========
+
+    It "Should display summary statistics in console output" {
+        # Act
+        $output = & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeaders "ID"
+
+        # Assert
+        ($output -join "`n") | Should BeLike "*SUMMARY STATISTICS*"
+        ($output -join "`n") | Should BeLike "*Total Records (File1):*"
+        ($output -join "`n") | Should BeLike "*Total Records (File2):*"
+        ($output -join "`n") | Should BeLike "*Change Percentage:*"
+    }
+
+    It "Should display summary statistics in Markdown output" {
+        # Arrange
+        $mdFile = [System.IO.Path]::GetTempFileName()
+
+        # Act
+        & ./Compare-CSV.ps1 -File1 $tempFile1 -File2 $tempFile2 -KeyHeaders "ID" -Markdown -OutputFile $mdFile | Out-Null
+
+        # Assert
+        $content = Get-Content $mdFile -Raw
+        $content | Should BeLike "*## Statistics*"
+        $content | Should BeLike "*Total Records*"
+        $content | Should BeLike "*Change %*"
+
+        Remove-Item $mdFile
+    }
+
+    It "Should calculate correct statistics" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        @"
+ID,Name
+1,Alice
+2,Bob
+3,Charlie
+"@ | Out-File $file1
+        @"
+ID,Name
+1,Alice
+2,Bob2
+4,David
+"@ | Out-File $file2
+
+        # Act
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID"
+
+        # Assert
+        # Expected: 1 unchanged, 1 modified, 1 removed, 1 new = 3 total in file1, 3 total in file2
+        ($output -join "`n") | Should BeLike "*Total Records (File1):*3*"
+        ($output -join "`n") | Should BeLike "*Total Records (File2):*3*"
+        ($output -join "`n") | Should BeLike "*Unchanged:*1*"
+        ($output -join "`n") | Should BeLike "*Modified:*1*"
+        ($output -join "`n") | Should BeLike "*Removed:*1*"
+        ($output -join "`n") | Should BeLike "*New:*1*"
+
+        Remove-Item $file1, $file2
+    }
+
+    # ========== Column Mismatch Detection Tests ==========
+
+    It "Should detect extra columns in File2" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        @"
+ID,Name
+1,Alice
+"@ | Out-File $file1
+        @"
+ID,Name,ExtraColumn
+1,Alice,Extra
+"@ | Out-File $file2
+
+        # Act
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID" 2>&1
+
+        # Assert
+        ($output -join "`n") | Should BeLike "*Column*mismatch*"
+        ($output -join "`n") | Should BeLike "*ExtraColumn*"
+
+        Remove-Item $file1, $file2
+    }
+
+    It "Should detect missing columns in File2" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        @"
+ID,Name,Age
+1,Alice,25
+"@ | Out-File $file1
+        @"
+ID,Name
+1,Alice
+"@ | Out-File $file2
+
+        # Act
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID" 2>&1
+
+        # Assert
+        ($output -join "`n") | Should BeLike "*Column*mismatch*"
+        ($output -join "`n") | Should BeLike "*Age*"
+
+        Remove-Item $file1, $file2
+    }
+
+    It "Should not show mismatch warning when columns match" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        @"
+ID,Name,Age
+1,Alice,25
+"@ | Out-File $file1
+        @"
+ID,Name,Age
+1,Alice,25
+"@ | Out-File $file2
+
+        # Act
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID" 2>&1
+
+        # Assert - should not contain column mismatch warning
+        $outputStr = $output -join "`n"
+        $outputStr | Should Not BeLike "*Column*mismatch*"
+
+        Remove-Item $file1, $file2
+    }
+
+    It "Should display column mismatch in Markdown output" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        $mdFile = [System.IO.Path]::GetTempFileName()
+        @"
+ID,Name
+1,Alice
+"@ | Out-File $file1
+        @"
+ID,Name,Extra
+1,Alice,X
+"@ | Out-File $file2
+
+        # Act
+        & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "ID" -Markdown -OutputFile $mdFile | Out-Null
+
+        # Assert
+        $content = Get-Content $mdFile -Raw
+        $content | Should BeLike "*Column Structure Mismatch*"
+        $content | Should BeLike "*Extra*"
+
+        Remove-Item $file1, $file2, $mdFile
+    }
+
+    # ========== Compound Key Tests ==========
+
+    It "Should handle compound keys correctly" {
+        # Arrange
+        $file1 = [System.IO.Path]::GetTempFileName()
+        $file2 = [System.IO.Path]::GetTempFileName()
+        @"
+Category,ProductID,Name
+Electronics,1,Laptop
+Electronics,2,Mouse
+"@ | Out-File $file1
+        @"
+Category,ProductID,Name
+Electronics,1,Laptop
+Electronics,2,Mouse2
+"@ | Out-File $file2
+
+        # Act
+        $output = & ./Compare-CSV.ps1 -File1 $file1 -File2 $file2 -KeyHeaders "Category,ProductID"
+
+        # Assert
+        ($output -join "`n") | Should BeLike "*Modified Records*"
+        ($output -join "`n") | Should BeLike "*Mouse=>Mouse2*"
+
+        Remove-Item $file1, $file2
+    }
 }

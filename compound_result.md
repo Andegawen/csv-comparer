@@ -7,6 +7,18 @@
 - **File1:** compound1.csv
 - **File2:** compound2.csv
 
+## Statistics
+
+| Metric | Count |
+|--------|-------|
+| Total Records (File1) | 4 |
+| Total Records (File2) | 4 |
+| Unchanged | 2 |
+| Modified | 1 |
+| New | 1 |
+| Removed | 1 |
+| **Change %** | **25%** |
+
 ## No Changes
 
 | Category | ProductID | `Name` | `Price` |

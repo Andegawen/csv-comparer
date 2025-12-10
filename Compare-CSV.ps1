@@ -24,6 +24,101 @@ param (
 
 <#
 .SYNOPSIS
+Detects if File2 has different columns than File1.
+#>
+function Test-ColumnStructureMatch {
+    param(
+        [string[]]$Csv1Headers,
+        [string[]]$Csv2Headers
+    )
+    
+    $csv1HeaderSet = [System.Collections.Generic.HashSet[string]]::new($Csv1Headers)
+    $csv2HeaderSet = [System.Collections.Generic.HashSet[string]]::new($Csv2Headers)
+    
+    $missingInCsv2 = [System.Linq.Enumerable]::Except($csv1HeaderSet, $csv2HeaderSet)
+    $extraInCsv2 = [System.Linq.Enumerable]::Except($csv2HeaderSet, $csv1HeaderSet)
+    
+    return @{
+        Match          = $csv1HeaderSet.SetEquals($csv2HeaderSet)
+        MissingInCsv2  = @($missingInCsv2)
+        ExtraInCsv2    = @($extraInCsv2)
+    }
+}
+
+<#
+.SYNOPSIS
+Calculates summary statistics for categorized records.
+#>
+function Get-ComparisonStatistics {
+    param(
+        [hashtable]$CategorizedRecords
+    )
+    
+    $noChangesCount = $CategorizedRecords["NoChanges"].Count
+    $modifiedCount = $CategorizedRecords["Modified"].Count
+    $newCount = $CategorizedRecords["New"].Count
+    $removedCount = $CategorizedRecords["Removed"].Count
+    $totalCsv1 = $noChangesCount + $modifiedCount + $removedCount
+    $totalCsv2 = $noChangesCount + $modifiedCount + $newCount
+    
+    return @{
+        NoChanges      = $noChangesCount
+        Modified       = $modifiedCount
+        New            = $newCount
+        Removed        = $removedCount
+        TotalFile1     = $totalCsv1
+        TotalFile2     = $totalCsv2
+        ChangePercent  = if ($totalCsv1 -gt 0) { [math]::Round(($modifiedCount / $totalCsv1 * 100), 2) } else { 0 }
+    }
+}
+
+<#
+.SYNOPSIS
+Formats comparison statistics into Markdown.
+#>
+function Get-StatisticsMarkdown {
+    param(
+        [hashtable]$Statistics
+    )
+    
+    $md = "## Statistics`n`n"
+    $md += "| Metric | Count |`n"
+    $md += "|--------|-------|`n"
+    $md += "| Total Records (File1) | $($Statistics['TotalFile1']) |`n"
+    $md += "| Total Records (File2) | $($Statistics['TotalFile2']) |`n"
+    $md += "| Unchanged | $($Statistics['NoChanges']) |`n"
+    $md += "| Modified | $($Statistics['Modified']) |`n"
+    $md += "| New | $($Statistics['New']) |`n"
+    $md += "| Removed | $($Statistics['Removed']) |`n"
+    $md += "| **Change %** | **$($Statistics['ChangePercent'])%** |`n`n"
+    
+    return $md
+}
+
+<#
+.SYNOPSIS
+Formats comparison statistics for console output.
+#>
+function Get-StatisticsConsole {
+    param(
+        [hashtable]$Statistics
+    )
+    
+    $output = "`n=== SUMMARY STATISTICS ===`n"
+    $output += "Total Records (File1):     $($Statistics['TotalFile1'])`n"
+    $output += "Total Records (File2):     $($Statistics['TotalFile2'])`n"
+    $output += "Unchanged:                 $($Statistics['NoChanges'])`n"
+    $output += "Modified:                  $($Statistics['Modified'])`n"
+    $output += "New:                       $($Statistics['New'])`n"
+    $output += "Removed:                   $($Statistics['Removed'])`n"
+    $output += "Change Percentage:         $($Statistics['ChangePercent'])%`n"
+    $output += "========================`n`n"
+    
+    return $output
+}
+
+<#
+.SYNOPSIS
 Parses comma-separated header string into array of trimmed header names.
 #>
 function Parse-Headers {
@@ -214,7 +309,9 @@ function Get-MarkdownReport {
         [string]$KeyHeadersText,
         [string]$CompareHeadersText,
         [string]$File1,
-        [string]$File2
+        [string]$File2,
+        [hashtable]$Statistics,
+        [hashtable]$ColumnMismatch
     )
     
     $output = "# CSV Comparison Report`n`n"
@@ -223,6 +320,20 @@ function Get-MarkdownReport {
     $output += "- **Compared Headers:** $CompareHeadersText`n"
     $output += "- **File1:** $File1`n"
     $output += "- **File2:** $File2`n`n"
+    
+    # Add statistics
+    $output += Get-StatisticsMarkdown $Statistics
+    
+    # Add column mismatch warning if applicable
+    if (-not $ColumnMismatch["Match"]) {
+        $output += "## ⚠️ Column Structure Mismatch`n`n"
+        if ($ColumnMismatch["MissingInCsv2"].Count -gt 0) {
+            $output += "**Missing in File2:** $($ColumnMismatch['MissingInCsv2'] -join ', ')`n`n"
+        }
+        if ($ColumnMismatch["ExtraInCsv2"].Count -gt 0) {
+            $output += "**Extra in File2:** $($ColumnMismatch['ExtraInCsv2'] -join ', ')`n`n"
+        }
+    }
     
     foreach ($category in @("NoChanges", "New", "Removed", "Modified")) {
         $records = $CategorizedRecords[$category]
@@ -263,10 +374,27 @@ Generates console-formatted report with plain text tables.
 function Get-ConsoleReport {
     param(
         [hashtable]$CategorizedRecords,
-        [string[]]$Columns
+        [string[]]$Columns,
+        [hashtable]$Statistics,
+        [hashtable]$ColumnMismatch
     )
     
     $output = ""
+    
+    # Add statistics
+    $output += Get-StatisticsConsole $Statistics
+    
+    # Add column mismatch warning if applicable
+    if (-not $ColumnMismatch["Match"]) {
+        $output += "⚠️  COLUMN STRUCTURE MISMATCH`n"
+        if ($ColumnMismatch["MissingInCsv2"].Count -gt 0) {
+            $output += "Missing in File2: $($ColumnMismatch['MissingInCsv2'] -join ', ')`n"
+        }
+        if ($ColumnMismatch["ExtraInCsv2"].Count -gt 0) {
+            $output += "Extra in File2: $($ColumnMismatch['ExtraInCsv2'] -join ', ')`n"
+        }
+        $output += "`n"
+    }
     
     if ($CategorizedRecords["NoChanges"].Count -gt 0) {
         $output += "No Changes:`n"
@@ -342,52 +470,96 @@ function Get-ConsoleTable {
 # Main Script
 # ============================================================================
 
-# Validate files exist
-if (-not (Test-Path $File1)) {
-    throw "File not found: $File1"
-}
-if (-not (Test-Path $File2)) {
-    throw "File not found: $File2"
-}
-
-# Read CSV files
-$csv1 = Import-Csv -Path $File1
-$csv2 = Import-Csv -Path $File2
-
-if (-not $csv1 -or -not $csv2) {
-    throw "One or both CSV files are empty"
-}
-
-# Get all headers
-$allHeaders = $csv1[0] | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name
-
-# Parse key and compare headers
-$keyHeaderList = Parse-Headers $KeyHeaders $allHeaders
-$compareHeaderList = if ($CompareHeaders) { 
-    Parse-Headers $CompareHeaders $allHeaders 
-} else { 
-    $allHeaders | Where-Object { $_ -notin $keyHeaderList } 
-}
-
-# Order columns
-$columns = Get-OrderedColumns $keyHeaderList $compareHeaderList $allHeaders
-
-# Categorize records
-$categorizedRecords = Categorize-Records $csv1 $csv2 $keyHeaderList $compareHeaderList $allHeaders
-
-# Generate report
-$backtickedHeaders = ($compareHeaderList | ForEach-Object { "``$_``" }) -join ", "
-$keyHeadersText = $keyHeaderList -join ", "
-
-if ($Markdown) {
-    $report = Get-MarkdownReport $categorizedRecords $columns $compareHeaderList $keyHeadersText $backtickedHeaders $File1 $File2
-    
-    if ($OutputFile) {
-        $report | Out-File $OutputFile -Force
-    } else {
-        Write-Host $report
+try {
+    # Validate files exist
+    if (-not (Test-Path $File1)) {
+        throw "File not found: $File1"
     }
-} else {
-    $report = Get-ConsoleReport $categorizedRecords $columns
-    Write-Output $report
+    if (-not (Test-Path $File2)) {
+        throw "File not found: $File2"
+    }
+
+    # Read CSV files
+    try {
+        $csv1 = Import-Csv -Path $File1 -ErrorAction Stop
+        $csv2 = Import-Csv -Path $File2 -ErrorAction Stop
+    } catch {
+        throw "Error reading CSV files: $($_.Exception.Message)"
+    }
+
+    if (-not $csv1 -or -not $csv2) {
+        throw "One or both CSV files are empty"
+    }
+
+    # Get all headers
+    try {
+        $csv1Headers = $csv1[0] | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name
+        $csv2Headers = $csv2[0] | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name
+    } catch {
+        throw "Error reading CSV headers: $($_.Exception.Message)"
+    }
+
+    # Check for column structure mismatch
+    $columnMismatch = Test-ColumnStructureMatch $csv1Headers $csv2Headers
+    if (-not $columnMismatch["Match"]) {
+        Write-Warning @"
+Column structure mismatch detected:
+$(if ($columnMismatch["MissingInCsv2"].Count -gt 0) { "  Missing in File2: $($columnMismatch['MissingInCsv2'] -join ', ')" })
+$(if ($columnMismatch["ExtraInCsv2"].Count -gt 0) { "  Extra in File2: $($columnMismatch['ExtraInCsv2'] -join ', ')" })
+"@
+    }
+
+    # Parse key and compare headers
+    try {
+        $keyHeaderList = Parse-Headers $KeyHeaders $csv1Headers
+        $compareHeaderList = if ($CompareHeaders) { 
+            Parse-Headers $CompareHeaders $csv1Headers 
+        } else { 
+            $csv1Headers | Where-Object { $_ -notin $keyHeaderList } 
+        }
+    } catch {
+        throw "Error parsing headers: $($_.Exception.Message)"
+    }
+
+    # Order columns
+    $columns = Get-OrderedColumns $keyHeaderList $compareHeaderList $csv1Headers
+
+    # Categorize records
+    try {
+        $categorizedRecords = Categorize-Records $csv1 $csv2 $keyHeaderList $compareHeaderList $csv1Headers
+    } catch {
+        throw "Error categorizing records: $($_.Exception.Message)"
+    }
+
+    # Calculate statistics
+    $statistics = Get-ComparisonStatistics $categorizedRecords
+
+    # Generate report
+    $backtickedHeaders = ($compareHeaderList | ForEach-Object { "``$_``" }) -join ", "
+    $keyHeadersText = $keyHeaderList -join ", "
+
+    if ($Markdown) {
+        try {
+            $report = Get-MarkdownReport $categorizedRecords $columns $compareHeaderList $keyHeadersText $backtickedHeaders $File1 $File2 $statistics $columnMismatch
+            
+            if ($OutputFile) {
+                $report | Out-File $OutputFile -Force -ErrorAction Stop
+                Write-Host "Report saved to: $(Resolve-Path $OutputFile)"
+            } else {
+                Write-Host $report
+            }
+        } catch {
+            throw "Error generating Markdown report: $($_.Exception.Message)"
+        }
+    } else {
+        try {
+            $report = Get-ConsoleReport $categorizedRecords $columns $statistics $columnMismatch
+            Write-Output $report
+        } catch {
+            throw "Error generating console report: $($_.Exception.Message)"
+        }
+    }
+} catch {
+    Write-Error "Script execution failed: $($_.Exception.Message)" -ErrorAction Continue
+    exit 1
 }
