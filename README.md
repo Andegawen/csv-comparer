@@ -62,6 +62,7 @@ This command uses both Category and ID columns together as the composite key, tr
 Run the included Pester tests to validate functionality:
 
 ```pwsh
+cd tests/
 Invoke-Pester .\Compare-CSV.Tests.ps1
 ```
 
@@ -70,3 +71,6 @@ The test suite verifies:
 - Proper detection of modified records
 - Accurate identification of new and removed records
 - Markdown output formatting
+- Error handling for missing files and invalid headers
+- Column structure mismatch detection
+- Summary statistics accuracy

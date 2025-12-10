@@ -43,7 +43,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act (capture console output)
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" -CompareHeaders "Name"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" -CompareHeaders "Name"
 
         # Assert
         ($output -join "`n") | Should BeLike "*No Changes:*"
@@ -66,7 +66,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*New Records:*"
@@ -79,7 +79,7 @@ ID,Name
 
     It "Should show modified records with changes" {
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*Modified Records:*"
@@ -88,7 +88,7 @@ ID,Name
 
     It "Should handle specific compare headers" {
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID" -CompareHeaders "Age"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID" -CompareHeaders "Age"
 
         # Assert
         ($output -join "`n") | Should BeLike "*Modified Records:*"
@@ -102,7 +102,7 @@ ID,Name
         $mdFile = [System.IO.Path]::GetTempFileName()
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID" -Markdown -OutputFile $mdFile 2>&1
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID" -Markdown -OutputFile $mdFile 2>&1
 
         # Assert
         $content = Get-Content $mdFile -Raw
@@ -127,7 +127,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*No Changes:*"
@@ -142,7 +142,7 @@ ID,Name
 
     It "Should fail when PreviousSnapshot does not exist" {
         # Act
-        & ./Compare-CSV.ps1 -PreviousSnapshot "nonexistent1.csv" -NewSnapshot $newFile -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
+        & ../Compare-CSV.ps1 -PreviousSnapshot "nonexistent1.csv" -NewSnapshot $newFile -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
         
         # Assert
         $LASTEXITCODE | Should Be 1
@@ -150,7 +150,7 @@ ID,Name
 
     It "Should fail when NewSnapshot does not exist" {
         # Act
-        & ./Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot "nonexistent2.csv" -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
+        & ../Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot "nonexistent2.csv" -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
         
         # Assert
         $LASTEXITCODE | Should Be 1
@@ -170,7 +170,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "InvalidHeader" -ErrorAction SilentlyContinue 2>$null
+        & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "InvalidHeader" -ErrorAction SilentlyContinue 2>$null
 
         # Assert
         $LASTEXITCODE | Should Be 1
@@ -192,7 +192,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" -CompareHeaders "InvalidHeader" -ErrorAction SilentlyContinue 2>$null
+        & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" -CompareHeaders "InvalidHeader" -ErrorAction SilentlyContinue 2>$null
 
         # Assert
         $LASTEXITCODE | Should Be 1
@@ -206,7 +206,7 @@ ID,Name
         "" | Out-File $emptyFile -Force
 
         # Act
-        & ./Compare-CSV.ps1 -PreviousSnapshot $emptyFile -NewSnapshot $newFile -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
+        & ../Compare-CSV.ps1 -PreviousSnapshot $emptyFile -NewSnapshot $newFile -KeyHeaders "ID" -ErrorAction SilentlyContinue 2>$null
 
         # Assert
         $LASTEXITCODE | Should Be 1
@@ -218,7 +218,7 @@ ID,Name
 
     It "Should display summary statistics in console output" {
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*SUMMARY STATISTICS*"
@@ -232,7 +232,7 @@ ID,Name
         $mdFile = [System.IO.Path]::GetTempFileName()
 
         # Act
-        & ./Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID" -Markdown -OutputFile $mdFile | Out-Null
+        & ../Compare-CSV.ps1 -PreviousSnapshot $previousFile -NewSnapshot $newFile -KeyHeaders "ID" -Markdown -OutputFile $mdFile | Out-Null
 
         # Assert
         $content = Get-Content $mdFile -Raw
@@ -261,7 +261,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID"
 
         # Assert
         # Expected: 1 unchanged, 1 modified, 1 removed, 1 new = 3 total in file1, 3 total in file2
@@ -291,7 +291,7 @@ ID,Name,ExtraColumn
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" 2>&1
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" 2>&1
 
         # Assert
         ($output -join "`n") | Should BeLike "*Column*mismatch*"
@@ -314,7 +314,7 @@ ID,Name
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" 2>&1
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" 2>&1
 
         # Assert
         ($output -join "`n") | Should BeLike "*Column*mismatch*"
@@ -337,7 +337,7 @@ ID,Name,Age
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" 2>&1
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" 2>&1
 
         # Assert - should not contain column mismatch warning
         $outputStr = $output -join "`n"
@@ -361,7 +361,7 @@ ID,Name,Extra
 "@ | Out-File $file2
 
         # Act
-        & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" -Markdown -OutputFile $mdFile | Out-Null
+        & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "ID" -Markdown -OutputFile $mdFile | Out-Null
 
         # Assert
         $content = Get-Content $mdFile -Raw
@@ -389,7 +389,7 @@ Electronics,2,Mouse2
 "@ | Out-File $file2
 
         # Act
-        $output = & ./Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "Category,ProductID"
+        $output = & ../Compare-CSV.ps1 -PreviousSnapshot $file1 -NewSnapshot $file2 -KeyHeaders "Category,ProductID"
 
         # Assert
         ($output -join "`n") | Should BeLike "*Modified Records*"
