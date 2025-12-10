@@ -1,9 +1,9 @@
 param (
     [Parameter(Mandatory = $true)]
-    [string]$File1,
+    [string]$PreviousSnapshot,
 
     [Parameter(Mandatory = $true)]
-    [string]$File2,
+    [string]$NewSnapshot,
 
     [Parameter(Mandatory = $true)]
     [string]$KeyHeaders,
@@ -84,8 +84,8 @@ function Get-StatisticsMarkdown {
     $md = "## Statistics`n`n"
     $md += "| Metric | Count |`n"
     $md += "|--------|-------|`n"
-    $md += "| Total Records (File1) | $($Statistics['TotalFile1']) |`n"
-    $md += "| Total Records (File2) | $($Statistics['TotalFile2']) |`n"
+    $md += "| Total Records (PreviousSnapshot) | $($Statistics['TotalFile1']) |`n"
+    $md += "| Total Records (NewSnapshot) | $($Statistics['TotalFile2']) |`n"
     $md += "| Unchanged | $($Statistics['NoChanges']) |`n"
     $md += "| Modified | $($Statistics['Modified']) |`n"
     $md += "| New | $($Statistics['New']) |`n"
@@ -105,13 +105,13 @@ function Get-StatisticsConsole {
     )
     
     $output = "`n=== SUMMARY STATISTICS ===`n"
-    $output += "Total Records (File1):     $($Statistics['TotalFile1'])`n"
-    $output += "Total Records (File2):     $($Statistics['TotalFile2'])`n"
-    $output += "Unchanged:                 $($Statistics['NoChanges'])`n"
-    $output += "Modified:                  $($Statistics['Modified'])`n"
-    $output += "New:                       $($Statistics['New'])`n"
-    $output += "Removed:                   $($Statistics['Removed'])`n"
-    $output += "Change Percentage:         $($Statistics['ChangePercent'])%`n"
+    $output += "Total Records (PreviousSnapshot):    $($Statistics['TotalFile1'])`n"
+    $output += "Total Records (NewSnapshot):        $($Statistics['TotalFile2'])`n"
+    $output += "Unchanged:                          $($Statistics['NoChanges'])`n"
+    $output += "Modified:                           $($Statistics['Modified'])`n"
+    $output += "New:                                $($Statistics['New'])`n"
+    $output += "Removed:                            $($Statistics['Removed'])`n"
+    $output += "Change Percentage:                  $($Statistics['ChangePercent'])%`n"
     $output += "========================`n`n"
     
     return $output
@@ -308,8 +308,8 @@ function Get-MarkdownReport {
         [string[]]$CompareHeaders,
         [string]$KeyHeadersText,
         [string]$CompareHeadersText,
-        [string]$File1,
-        [string]$File2,
+        [string]$PreviousSnapshot,
+        [string]$NewSnapshot,
         [hashtable]$Statistics,
         [hashtable]$ColumnMismatch
     )
@@ -318,8 +318,8 @@ function Get-MarkdownReport {
     $output += "## Comparison Details`n`n"
     $output += "- **Key Headers:** $KeyHeadersText`n"
     $output += "- **Compared Headers:** $CompareHeadersText`n"
-    $output += "- **File1:** $File1`n"
-    $output += "- **File2:** $File2`n`n"
+    $output += "- **Previous Snapshot:** $PreviousSnapshot`n"
+    $output += "- **New Snapshot:** $NewSnapshot`n`n"
     
     # Add statistics
     $output += Get-StatisticsMarkdown $Statistics
@@ -472,17 +472,17 @@ function Get-ConsoleTable {
 
 try {
     # Validate files exist
-    if (-not (Test-Path $File1)) {
-        throw "File not found: $File1"
+    if (-not (Test-Path $PreviousSnapshot)) {
+        throw "File not found: $PreviousSnapshot"
     }
-    if (-not (Test-Path $File2)) {
-        throw "File not found: $File2"
+    if (-not (Test-Path $NewSnapshot)) {
+        throw "File not found: $NewSnapshot"
     }
 
     # Read CSV files
     try {
-        $csv1 = Import-Csv -Path $File1 -ErrorAction Stop
-        $csv2 = Import-Csv -Path $File2 -ErrorAction Stop
+        $csv1 = Import-Csv -Path $PreviousSnapshot -ErrorAction Stop
+        $csv2 = Import-Csv -Path $NewSnapshot -ErrorAction Stop
     } catch {
         throw "Error reading CSV files: $($_.Exception.Message)"
     }
@@ -540,7 +540,7 @@ $(if ($columnMismatch["ExtraInCsv2"].Count -gt 0) { "  Extra in File2: $($column
 
     if ($Markdown) {
         try {
-            $report = Get-MarkdownReport $categorizedRecords $columns $compareHeaderList $keyHeadersText $backtickedHeaders $File1 $File2 $statistics $columnMismatch
+            $report = Get-MarkdownReport $categorizedRecords $columns $compareHeaderList $keyHeadersText $backtickedHeaders $PreviousSnapshot $NewSnapshot $statistics $columnMismatch
             
             if ($OutputFile) {
                 $report | Out-File $OutputFile -Force -ErrorAction Stop

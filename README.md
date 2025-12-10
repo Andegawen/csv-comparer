@@ -32,8 +32,8 @@ The Compare-CSV tool helps users understand what has changed between two version
 
 ### Parameters
 
-- **File1** (required): Path to the first CSV file
-- **File2** (required): Path to the second CSV file  
+- **PreviousSnapshot** (required): Path to the previous CSV snapshot file
+- **NewSnapshot** (required): Path to the new CSV snapshot file  
 - **KeyHeaders** (required): Column name(s) to use as the unique identifier for matching records. Use comma-separated values for compound keys (e.g., "ID,Category" to use both ID and Category columns together as the composite key)
 - **CompareHeaders** (optional): Comma-separated list of column names to compare. If omitted, all columns except KeyHeaders are compared
 - **Markdown** (optional): Output in Markdown table format
@@ -43,7 +43,7 @@ The Compare-CSV tool helps users understand what has changed between two version
 
 ```pwsh
 # Single key header
-.\Compare-CSV.ps1 -File1 .\test1.csv -File2 .\test2.csv -KeyHeaders ID -CompareHeaders "Name,Age" -Markdown -OutputFile "result.md"
+.\Compare-CSV.ps1 -PreviousSnapshot .\test1.csv -NewSnapshot .\test2.csv -KeyHeaders ID -CompareHeaders "Name,Age" -Markdown -OutputFile "result.md"
 ```
 
 This command compares test1.csv and test2.csv, using ID as the key, comparing only the Name and Age columns, and outputs the results as a Markdown file called result.md.
@@ -52,7 +52,7 @@ This command compares test1.csv and test2.csv, using ID as the key, comparing on
 
 ```pwsh
 # Compound key (multiple columns)
-.\Compare-CSV.ps1 -File1 .\test1.csv -File2 .\test2.csv -KeyHeaders "Category,ID" -CompareHeaders "Name,Price" -Markdown -OutputFile "result.md"
+.\Compare-CSV.ps1 -PreviousSnapshot .\test1.csv -NewSnapshot .\test2.csv -KeyHeaders "Category,ID" -CompareHeaders "Name,Price" -Markdown -OutputFile "result.md"
 ```
 
 This command uses both Category and ID columns together as the composite key, treating only records that match on both columns as the same record.
